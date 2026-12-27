@@ -1,0 +1,2987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>CPR Timer & Code Blue Recorder</title>
+  <style>
+    /* =====================================================================
+       DESIGN TOKENS & BASE RESET (High-Contrast Dark ER Theme)
+       ===================================================================== */
+    :root {
+      --bg-base: #0f172a;
+      --bg-surface: #1e293b;
+      --bg-surface-hover: #334155;
+      --bg-header: rgba(15, 23, 42, 0.96);
+      --border-color: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-green: #10b981;
+      --accent-green-dark: #059669;
+      --accent-red: #ef4444;
+      --accent-red-dark: #b91c1c;
+      --accent-amber: #f59e0b;
+      --accent-amber-dark: #d97706;
+      --accent-blue: #3b82f6;
+      --accent-blue-dark: #2563eb;
+      --accent-purple: #8b5cf6;
+      --accent-purple-dark: #7c3aed;
+      --accent-cyan: #06b6d4;
+      --accent-cyan-dark: #0891b2;
+      --accent-teal: #14b8a6;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+      --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.55);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body.theme-light {
+      --bg-base: #f1f5f9;
+      --bg-surface: #ffffff;
+      --bg-surface-hover: #e2e8f0;
+      --bg-header: rgba(255, 255, 255, 0.96);
+      --border-color: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 10px 25px rgba(15, 23, 42, 0.14);
+    }
+
+    /* Light-mode-only high-contrast black text overrides */
+    body.theme-light .header-weight-badge,
+    body.theme-light .header-weight-input,
+    body.theme-light .peds-calc-title,
+    body.theme-light .peds-dose-btn,
+    body.theme-light .peds-dose-btn.drug-peds,
+    body.theme-light .energy-pill.peds-only,
+    body.theme-light .utility-bar .pill-btn {
+      color: #000000 !important;
+    }
+
+    .timer-value {
+      font-variant-numeric: tabular-nums;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.4;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      touch-action: manipulation;
+      transition: transform 0.08s ease, background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    /* Adult vs Peds visibility control */
+    body.mode-adult .peds-only {
+      display: none !important;
+    }
+
+    /* =====================================================================
+       ANIMATIONS (Alert Flashes)
+       ===================================================================== */
+    @keyframes flash-amber {
+      0%, 100% { background-color: var(--bg-surface); border-color: var(--accent-amber); box-shadow: 0 0 0 rgba(245, 158, 11, 0); }
+      50% { background-color: rgba(245, 158, 11, 0.25); border-color: #fbbf24; box-shadow: 0 0 16px rgba(245, 158, 11, 0.55); }
+    }
+
+    @keyframes flash-red {
+      0%, 100% { background-color: var(--bg-surface); border-color: var(--accent-red); box-shadow: 0 0 0 rgba(239, 68, 68, 0); }
+      50% { background-color: rgba(239, 68, 68, 0.35); border-color: #f87171; box-shadow: 0 0 20px rgba(239, 68, 68, 0.75); }
+    }
+
+    @keyframes flash-epi-btn {
+      0%, 100% { background: linear-gradient(135deg, #be123c, #e11d48); box-shadow: 0 0 0 rgba(244, 63, 94, 0); }
+      50% { background: linear-gradient(135deg, #f43f5e, #fbbf24); box-shadow: 0 0 26px rgba(244, 63, 94, 0.9); }
+    }
+
+    .state-amber { animation: flash-amber 1s infinite ease-in-out; }
+    .state-red { animation: flash-red 0.7s infinite ease-in-out; }
+    .epi-due-flash {
+      animation: flash-epi-btn 0.75s infinite ease-in-out !important;
+      border-color: #fde047 !important;
+    }
+
+    /* =====================================================================
+       STICKY DASHBOARD HEADER
+       ===================================================================== */
+    .dashboard-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background-color: var(--bg-header);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 10px 12px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .dashboard-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .app-brand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .brand-title {
+      text-align: left;
+      text-transform: uppercase;
+    }
+
+    .brand-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-toggle {
+      display: inline-flex;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 2px;
+    }
+
+    .mini-toggle-btn {
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: var(--text-secondary);
+    }
+
+    .mini-toggle-btn.active {
+      background-color: var(--accent-blue);
+      color: #fff;
+    }
+
+    .theme-btn {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      font-size: 0.72rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .theme-btn:hover { background-color: var(--bg-surface-hover); }
+
+    .timers-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .timer-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .timer-label {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+    }
+
+    .timer-value {
+      font-family: var(--font-sans);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.65rem;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      color: var(--text-primary);
+      line-height: 1.15;
+    }
+
+    .timer-sub {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .primary-controls {
+      display: flex;
+      gap: 8px;
+      flex: 1;
+      min-width: 260px;
+      flex-wrap: wrap;
+    }
+
+    .ctrl-btn {
+      flex: 1;
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      box-shadow: var(--shadow-md);
+      white-space: nowrap;
+      min-width: 96px;
+    }
+
+    .btn-start { background-color: var(--accent-green); color: #052e16; }
+    .btn-start:hover { background-color: #34d399; }
+    .btn-pause { background-color: var(--accent-amber); color: #451a03; }
+    .btn-pause:hover { background-color: #fbbf24; }
+    .btn-end {
+      background-color: var(--accent-red-dark);
+      color: #fff;
+      border: 1px solid #f87171;
+    }
+    .btn-end:hover { background-color: var(--accent-red); }
+    .btn-reset {
+      background-color: var(--bg-surface-hover);
+      color: var(--text-primary);
+      border: 1px solid #475569;
+    }
+    .btn-reset:hover { background-color: #475569; }
+    .btn-reset.confirming {
+      background-color: var(--accent-red);
+      color: #fff;
+      border-color: #fca5a5;
+    }
+
+    .audio-controls {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    /* Segmented Adult / Peds Toggle */
+    .mode-toggle {
+      display: inline-flex;
+      background-color: var(--bg-base);
+      border: 1px solid #475569;
+      border-radius: var(--radius-sm);
+      padding: 2px;
+    }
+
+    .mode-btn {
+      padding: 7px 11px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+    .mode-btn.active {
+      background-color: var(--accent-blue);
+      color: #fff;
+    }
+    .mode-btn.active.peds {
+      background-color: var(--accent-amber);
+      color: #1c1917;
+    }
+
+    .header-weight-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background-color: rgba(245, 158, 11, 0.14);
+      border: 1px solid var(--accent-amber);
+      border-radius: var(--radius-sm);
+      padding: 4px 8px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #fde047;
+    }
+
+    .header-weight-input {
+      width: 54px;
+      background-color: var(--bg-base);
+      border: 1px solid #78350f;
+      border-radius: 4px;
+      padding: 3px 5px;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: #fde047;
+      text-align: center;
+      outline: none;
+    }
+
+    .pill-btn {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .pill-btn:hover { background-color: var(--bg-surface-hover); }
+    .pill-btn.active {
+      background-color: var(--accent-cyan-dark);
+      border-color: #22d3ee;
+      color: #fff;
+    }
+    .pill-btn.wake-active {
+      background-color: rgba(16, 185, 129, 0.2);
+      border-color: var(--accent-green);
+      color: #6ee7b7;
+    }
+    .pill-btn.muted {
+      background-color: rgba(239, 68, 68, 0.2);
+      border-color: var(--accent-red);
+      color: #fca5a5;
+    }
+
+    .compact-select {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 8px 7px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      outline: none;
+    }
+
+    /* =====================================================================
+       MAIN CONTENT LAYOUT
+       ===================================================================== */
+    .main-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 14px 12px 40px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .section-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* =====================================================================
+       ACTION GRID (Large Touch-Friendly Buttons)
+       ===================================================================== */
+    .action-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .action-card {
+      border-radius: var(--radius-lg);
+      padding: 18px 14px;
+      min-height: 112px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      text-align: left;
+      box-shadow: var(--shadow-md);
+      border: 2px solid transparent;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .action-card .action-icon { font-size: 1.6rem; line-height: 1; }
+    .action-card .action-name {
+      font-size: 1.22rem;
+      font-weight: 900;
+      letter-spacing: 0.01em;
+      margin-top: 6px;
+    }
+    .action-card .action-meta {
+      font-size: 0.8rem;
+      font-weight: 600;
+      opacity: 0.92;
+      margin-top: 2px;
+    }
+
+    .action-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background-color: rgba(0, 0, 0, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      font-weight: 800;
+    }
+
+    .card-rhythm {
+      background: linear-gradient(135deg, #1d4ed8, #2563eb);
+      border-color: #60a5fa;
+    }
+    .card-shock {
+      background: linear-gradient(135deg, #d97706, #f59e0b);
+      border-color: #fde047;
+      color: #1c1917;
+    }
+    .card-shock .action-badge {
+      background-color: rgba(0, 0, 0, 0.2);
+      color: #1c1917;
+    }
+    .card-epi {
+      background: linear-gradient(135deg, #be123c, #e11d48);
+      border-color: #fb7185;
+    }
+    .card-drugs {
+      background: linear-gradient(135deg, #6d28d9, #7c3aed);
+      border-color: #c4b5fd;
+    }
+    .card-interventions {
+      background: linear-gradient(135deg, #0e7490, #0891b2);
+      border-color: #67e8f9;
+    }
+    .card-hts {
+      background: linear-gradient(135deg, #0f766e, #0d9488);
+      border-color: #5eead4;
+    }
+
+    /* Shock Energy Quick Strip */
+    .shock-energy-strip {
+      grid-column: span 2;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .strip-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .energy-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .energy-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
+    .energy-pill.selected {
+      background-color: var(--accent-amber);
+      color: #1c1917;
+      border-color: #fde047;
+    }
+
+    /* Quick Settings Bar */
+    .utility-bar {
+      margin-top: 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .utility-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+
+    .hotkeys-hint {
+      margin-top: 10px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    kbd {
+      background-color: var(--bg-surface);
+      border: 1px solid #475569;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+    }
+
+    /* =====================================================================
+       EVENT LOG PANEL & EXPORT
+       ===================================================================== */
+    .log-panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .export-btn {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #059669, #10b981);
+      color: #052e16;
+      font-size: 0.95rem;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: var(--shadow-md);
+    }
+    .export-btn:hover { background: linear-gradient(135deg, #10b981, #34d399); }
+
+    .note-form { display: flex; gap: 6px; }
+
+    .text-input, .textarea-input {
+      flex: 1;
+      width: 100%;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      color: var(--text-primary);
+      outline: none;
+    }
+    .text-input:focus, .textarea-input:focus { border-color: var(--accent-blue); }
+    .textarea-input { min-height: 76px; resize: vertical; }
+
+    .add-note-btn {
+      padding: 0 14px;
+      background-color: var(--accent-blue);
+      color: #fff;
+      border-radius: var(--radius-sm);
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .log-list {
+      max-height: 460px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+
+    .log-list::-webkit-scrollbar { width: 6px; }
+    .log-list::-webkit-scrollbar-track { background: var(--bg-base); border-radius: 4px; }
+    .log-list::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+
+    .log-empty {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 36px 12px;
+      font-size: 0.9rem;
+      border: 1px dashed var(--border-color);
+      border-radius: var(--radius-md);
+    }
+
+    .log-item {
+      background-color: var(--bg-base);
+      border-left: 4px solid var(--accent-blue);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.86rem;
+    }
+
+    .log-item.cat-Rhythm { border-left-color: var(--accent-blue); }
+    .log-item.cat-Shock { border-left-color: var(--accent-amber); }
+    .log-item.cat-Epinephrine { border-left-color: var(--accent-red); }
+    .log-item.cat-Drug { border-left-color: var(--accent-purple); }
+    .log-item.cat-Intervention { border-left-color: var(--accent-cyan); }
+    .log-item.cat-Outcome { border-left-color: var(--accent-green); }
+    .log-item.cat-System { border-left-color: var(--accent-green); }
+    .log-item.cat-Note { border-left-color: #94a3b8; }
+
+    .log-content {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+      word-break: break-word;
+    }
+
+    .log-timestamps {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .log-cat-tag {
+      font-family: var(--font-sans);
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    .log-detail { font-weight: 700; color: var(--text-primary); font-size: 0.92rem; }
+
+    .log-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+
+    .log-edit-btn, .log-delete-btn {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      padding: 4px 6px;
+      border-radius: 4px;
+    }
+    .log-edit-btn:hover { color: #60a5fa; background-color: rgba(59, 130, 246, 0.15); }
+    .log-delete-btn:hover { color: var(--accent-red); background-color: rgba(239, 68, 68, 0.15); }
+
+    /* =====================================================================
+       MODALS & SPECIALIZED BOXES
+       ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(2, 6, 23, 0.82);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      background-color: var(--bg-surface);
+      border: 1px solid #475569;
+      border-radius: var(--radius-lg);
+      width: 100%;
+      max-width: 540px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 18px;
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 10px;
+    }
+
+    .modal-title {
+      font-size: 1.15rem;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .modal-close {
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      color: var(--text-secondary);
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 1.1rem;
+      font-weight: 800;
+    }
+
+    .modal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .option-btn {
+      background-color: var(--bg-base);
+      border: 1px solid #475569;
+      border-radius: var(--radius-md);
+      padding: 14px 12px;
+      font-size: 0.94rem;
+      font-weight: 800;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+    }
+    .option-btn:hover { background-color: var(--bg-surface-hover); border-color: var(--text-primary); }
+    .option-sub { font-size: 0.72rem; font-weight: 600; color: var(--text-secondary); }
+
+    .option-btn.highlight-rosc {
+      background-color: rgba(16, 185, 129, 0.2);
+      border-color: var(--accent-green);
+      color: #6ee7b7;
+    }
+    .option-btn.highlight-tor {
+      background-color: rgba(239, 68, 68, 0.18);
+      border-color: var(--accent-red);
+      color: #fca5a5;
+    }
+    .option-btn.highlight-shockable {
+      background-color: rgba(245, 158, 11, 0.18);
+      border-color: var(--accent-amber);
+      color: #fcd34d;
+    }
+
+    /* Segmented toggle inside Rhythm modal */
+    .rhythm-state-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background-color: var(--bg-base);
+      border: 1px solid #475569;
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      gap: 4px;
+    }
+    .rhythm-state-btn {
+      padding: 10px 8px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+    .rhythm-state-btn.active-pulseless {
+      background-color: var(--accent-red-dark);
+      color: #fff;
+    }
+    .rhythm-state-btn.active-pulse {
+      background-color: var(--accent-green-dark);
+      color: #fff;
+    }
+
+    /* Radio outcome list in End Code modal */
+    .outcome-radio-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .outcome-radio-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background-color: var(--bg-base);
+      border: 1px solid #475569;
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .outcome-radio-item input[type="radio"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent-green);
+      cursor: pointer;
+    }
+
+    .autosave-badge {
+      font-size: 0.68rem;
+      font-weight: 800;
+      color: #6ee7b7;
+      background-color: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .peds-calc-box {
+      background-color: var(--bg-base);
+      border: 1px solid #475569;
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .peds-calc-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #fde047;
+    }
+
+    .peds-input-row { display: flex; gap: 8px; align-items: center; }
+
+    .peds-dose-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .peds-dose-btn {
+      background-color: rgba(245, 158, 11, 0.15);
+      border: 1px solid var(--accent-amber);
+      color: #fde047;
+      border-radius: var(--radius-sm);
+      padding: 10px 8px;
+      font-size: 0.84rem;
+      font-weight: 800;
+      text-align: center;
+    }
+    .peds-dose-btn:hover:not(:disabled) { background-color: rgba(245, 158, 11, 0.28); }
+    .peds-dose-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .peds-dose-btn.drug-peds {
+      background-color: rgba(139, 92, 246, 0.18);
+      border-color: var(--accent-purple);
+      color: #ddd6fe;
+    }
+    .peds-dose-btn.drug-peds:hover:not(:disabled) { background-color: rgba(139, 92, 246, 0.32); }
+
+    /* H's & T's Checklist */
+    .hts-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .hts-group-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #5eead4;
+      margin-bottom: 6px;
+    }
+
+    .hts-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--bg-base);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      margin-bottom: 6px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .hts-item input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent-teal);
+      cursor: pointer;
+    }
+
+    /* Post-ROSC Targets Box */
+    .rosc-targets-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .rosc-target-card {
+      background-color: var(--bg-base);
+      border: 1px solid var(--accent-green-dark);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+    }
+    .rosc-target-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #6ee7b7;
+    }
+    .rosc-target-val {
+      font-family: var(--font-mono);
+      font-size: 1rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin-top: 2px;
+    }
+
+    .form-field { display: flex; flex-direction: column; gap: 4px; }
+    .form-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+    .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .custom-row {
+      display: flex;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .custom-submit {
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      background-color: var(--accent-purple);
+      color: #fff;
+      font-weight: 800;
+      font-size: 0.88rem;
+      white-space: nowrap;
+    }
+
+    /* =====================================================================
+       TOAST NOTIFICATION
+       ===================================================================== */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background-color: var(--accent-green);
+      color: #052e16;
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.92rem;
+      box-shadow: var(--shadow-lg);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+      z-index: 200;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    /* =====================================================================
+       RESPONSIVE BREAKPOINTS
+       ===================================================================== */
+    @media (max-width: 900px) {
+      .main-container { grid-template-columns: 1fr; }
+      .log-list { max-height: 360px; }
+    }
+
+    @media (max-width: 560px) {
+      .timers-grid { grid-template-columns: 1fr 1fr; }
+      .master-card { grid-column: span 2; }
+      .controls-row { flex-direction: column; align-items: stretch; }
+      .audio-controls { justify-content: space-between; }
+      .action-card { padding: 14px 12px; min-height: 100px; }
+      .modal-grid, .hts-columns, .rosc-targets-grid, .peds-dose-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body class="mode-adult">
+
+  <!-- ===================================================================
+       STICKY DASHBOARD HEADER
+       =================================================================== -->
+  <header class="dashboard-header">
+    <div class="dashboard-inner">
+      <div class="app-brand-bar">
+        <span class="brand-title">CPR Timer version 1.0 by Airi Firdausia Kudsi</span>
+        <div class="brand-controls">
+          <div class="mini-toggle" role="group" aria-label="Language">
+            <button type="button" class="mini-toggle-btn active" id="langEnBtn" onclick="setLanguage('en')">EN</button>
+            <button type="button" class="mini-toggle-btn" id="langIdBtn" onclick="setLanguage('id')">ID</button>
+          </div>
+          <button type="button" class="theme-btn" id="themeToggleBtn" onclick="toggleTheme()">☀️ Light</button>
+        </div>
+      </div>
+      <div class="timers-grid">
+        <div class="timer-card master-card">
+          <div class="timer-label">Master Code Timer</div>
+          <div class="timer-value" id="masterTimer">00:00:00</div>
+          <div class="timer-sub" id="codeStatusText">READY — TAP START CODE</div>
+        </div>
+
+        <div class="timer-card" id="cycleCard">
+          <div class="timer-label">CPR / Rhythm Check (2:00)</div>
+          <div class="timer-value" id="cycleTimer">00:00</div>
+          <div class="timer-sub" id="cycleSub">Check at 2:00</div>
+        </div>
+
+        <div class="timer-card" id="epiCard">
+          <div class="timer-label">Since Last Epinephrine</div>
+          <div class="timer-value" id="epiTimer">00:00</div>
+          <div class="timer-sub" id="epiSub">Due in 03:00</div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="primary-controls">
+          <button class="ctrl-btn btn-start" id="startPauseBtn" onclick="toggleStartPause()">
+            ▶ START CODE
+          </button>
+          <button class="ctrl-btn btn-end" id="endCodeBtn" onclick="openModal('endCodeModal')">
+            ■ END CODE
+          </button>
+          <button class="ctrl-btn btn-reset" id="resetBtn" onclick="handleResetClick()">
+            ↺ RESET
+          </button>
+        </div>
+
+        <div class="audio-controls">
+          <!-- Adult / Peds Segmented Toggle -->
+          <div class="mode-toggle" role="group" aria-label="Patient Mode">
+            <button type="button" class="mode-btn active" id="modeAdultBtn" onclick="setPatientMode('adult')">Adult</button>
+            <button type="button" class="mode-btn" id="modePedsBtn" onclick="setPatientMode('peds')">Peds</button>
+          </div>
+          <div class="header-weight-badge peds-only">
+            <span>Wt:</span>
+            <input type="number" step="0.1" min="0.5" max="150" class="header-weight-input" id="headerWeightInput" placeholder="kg" oninput="syncPedsWeight(this.value)">
+            <span>kg</span>
+          </div>
+
+          <button class="pill-btn" id="metroBtn" onclick="toggleMetronome()">
+            🎵 Metronome: OFF
+          </button>
+          <select class="compact-select" id="bpmSelect" aria-label="Metronome BPM" onchange="updateBpm(this.value)">
+            <option value="100">100 BPM</option>
+            <option value="110" selected>110 BPM</option>
+            <option value="120">120 BPM</option>
+          </select>
+          <button class="pill-btn" id="muteBtn" onclick="toggleMute()">
+            🔊 Sound ON
+          </button>
+          <button class="pill-btn" id="wakeLockBtn" onclick="toggleWakeLock()" title="Keep screen awake">
+            ☀ Wake: OFF
+          </button>
+          <span class="autosave-badge" id="autoSaveBadge">Auto-Saved</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================
+       MAIN WORKSPACE
+       =================================================================== -->
+  <main class="main-container">
+
+    <!-- LEFT COLUMN: ACTION BUTTONS -->
+    <section>
+      <div class="section-title">
+        <span>Code Blue Actions</span>
+        <span id="lastRhythmBadge" style="color: #60a5fa;">Last Rhythm: —</span>
+      </div>
+
+      <div class="action-grid">
+        <!-- 1. RHYTHM -->
+        <button class="action-card card-rhythm" onclick="openModal('rhythmModal')">
+          <span class="action-icon">📈</span>
+          <div>
+            <div class="action-name">Rhythm</div>
+            <div class="action-meta">Logs &amp; resets 2:00 check</div>
+          </div>
+        </button>
+
+        <!-- 2. SHOCK -->
+        <button class="action-card card-shock" onclick="logShock()">
+          <span class="action-badge" id="shockCountBadge">0</span>
+          <span class="action-icon">⚡</span>
+          <div>
+            <div class="action-name">Shock</div>
+            <div class="action-meta" id="shockBtnMeta">Tap to log 200J</div>
+          </div>
+        </button>
+
+        <!-- 3. EPINEPHRINE -->
+        <button class="action-card card-epi" id="epiActionBtn" onclick="logEpinephrine()">
+          <span class="action-badge" id="epiCountBadge">0</span>
+          <span class="action-icon">💉</span>
+          <div>
+            <div class="action-name">Epinephrine</div>
+            <div class="action-meta" id="epiBtnMeta">1 mg IV/IO • Resets ding</div>
+          </div>
+        </button>
+
+        <!-- 4. DRUGS -->
+        <button class="action-card card-drugs" onclick="openModal('drugsModal')">
+          <span class="action-icon">💊</span>
+          <div>
+            <div class="action-name">Drugs</div>
+            <div class="action-meta" id="drugsBtnMeta">ACLS meds &amp; Custom</div>
+          </div>
+        </button>
+
+        <!-- 5. INTERVENTIONS -->
+        <button class="action-card card-interventions" onclick="openModal('interventionsModal')">
+          <span class="action-icon">🫁</span>
+          <div>
+            <div class="action-name">Interventions</div>
+            <div class="action-meta">ETT, IV, IO, NGT, Pulse</div>
+          </div>
+        </button>
+
+        <!-- 6. H's & T's CHECKLIST -->
+        <button class="action-card card-hts" onclick="openModal('htsModal')">
+          <span class="action-badge" id="htsCountBadge">0/10</span>
+          <span class="action-icon">📋</span>
+          <div>
+            <div class="action-name">H's &amp; T's</div>
+            <div class="action-meta">Reversible causes checklist</div>
+          </div>
+        </button>
+
+        <!-- Shock Energy Selector -->
+        <div class="shock-energy-strip">
+          <span class="strip-label">⚡ Shock Energy:</span>
+          <div class="energy-pills" id="energyPills">
+            <button class="energy-pill" onclick="setShockEnergy('120J', this)">120J</button>
+            <button class="energy-pill" onclick="setShockEnergy('150J', this)">150J</button>
+            <button class="energy-pill selected" onclick="setShockEnergy('200J', this)">200J</button>
+            <button class="energy-pill" onclick="setShockEnergy('360J', this)">360J</button>
+            <button class="energy-pill peds-only" style="border-color: #fde047; color: #fde047;" onclick="openModal('shockModal')">Custom / Peds</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Utility Bar (Epi Interval, Snooze, Test Ding, Post-ROSC) -->
+      <div class="utility-bar">
+        <div class="utility-group">
+          <span>⏰ Epi:</span>
+          <select class="compact-select" id="epiIntervalSelect" onchange="updateEpiInterval(this.value)">
+            <option value="180" selected>3 min</option>
+            <option value="240">4 min</option>
+            <option value="300">5 min</option>
+          </select>
+        </div>
+        <div class="utility-group">
+          <button class="pill-btn" onclick="openModal('roscModal')" style="border-color:#10b981; color:#6ee7b7;">
+            💚 Post-ROSC
+          </button>
+          <button class="pill-btn" onclick="snoozeEpiAlert()" id="snoozeBtn" style="display:none; border-color:#f59e0b; color:#fde047;">
+            🔕 Snooze
+          </button>
+          <button class="pill-btn" onclick="testEpiDing()">
+            🔔 Test Ding
+          </button>
+        </div>
+      </div>
+
+      <div class="hotkeys-hint">
+        Shortcuts: <kbd>S</kbd> Shock &nbsp;•&nbsp; <kbd>E</kbd> Epinephrine &nbsp;•&nbsp; <kbd>M</kbd> Metronome &nbsp;•&nbsp; Auto-saved locally
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: EVENT LOG & EXPORT -->
+    <section class="log-panel">
+      <div class="section-title" style="margin-bottom: 0;">
+        <span>Chronological Event Log</span>
+        <span id="eventCountLabel">0 events</span>
+      </div>
+
+      <button class="export-btn" onclick="copyLogAsText()">
+        📋 COPY LOG AS TEXT
+      </button>
+
+      <form class="note-form" onsubmit="addQuickNote(event)">
+        <input type="text" class="text-input" id="quickNoteInput" placeholder="Add quick note (e.g., family notified, labs sent)...">
+        <button type="submit" class="add-note-btn">Add</button>
+      </form>
+
+      <div class="log-list" id="logList">
+        <div class="log-empty">No events recorded yet.<br>Tap <strong>START CODE</strong> or any action button to begin.</div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================
+       MODAL 1: RHYTHM (With Pulseless / With Pulse Toggle)
+       =================================================================== -->
+  <div class="modal-backdrop" id="rhythmModal" onclick="handleBackdropClick(event, 'rhythmModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">📈 Log Rhythm</div>
+        <button class="modal-close" onclick="closeModal('rhythmModal')">✕</button>
+      </div>
+
+      <div class="rhythm-state-toggle" role="group" aria-label="Pulse State">
+        <button type="button" class="rhythm-state-btn active-pulseless" id="tabPulselessBtn" onclick="setRhythmModalTab('pulseless')">
+          Pulseless (Arrest)
+        </button>
+        <button type="button" class="rhythm-state-btn" id="tabPulseBtn" onclick="setRhythmModalTab('pulse')">
+          With Pulse (Perfusing)
+        </button>
+      </div>
+
+      <!-- Pulseless Options -->
+      <div class="modal-grid" id="rhythmPulselessGrid">
+        <button class="option-btn highlight-shockable" onclick="selectRhythm('VF (Ventricular Fibrillation)', 'pulseless')">
+          VF <span class="option-sub">Shockable • Resumes CPR</span>
+        </button>
+        <button class="option-btn highlight-shockable" onclick="selectRhythm('pVT (Pulseless VT)', 'pulseless')">
+          pVT <span class="option-sub">Shockable • Resumes CPR</span>
+        </button>
+        <button class="option-btn" onclick="selectRhythm('PEA', 'pulseless')">
+          PEA <span class="option-sub">Non-shockable • Resumes CPR</span>
+        </button>
+        <button class="option-btn" onclick="selectRhythm('Asystole', 'pulseless')">
+          Asystole <span class="option-sub">Non-shockable • Resumes CPR</span>
+        </button>
+      </div>
+
+      <!-- With Pulse Options -->
+      <div class="modal-grid" id="rhythmPulseGrid" style="display:none;">
+        <button class="option-btn highlight-rosc" onclick="selectRhythm('ROSC / Sinus', 'pulse', true)">
+          ROSC / Sinus <span class="option-sub">Pauses CPR/Epi • Debrief</span>
+        </button>
+        <button class="option-btn" onclick="selectRhythm('Bradycardia', 'pulse')">
+          Bradycardia <span class="option-sub">With Pulse • Pauses CPR/Epi</span>
+        </button>
+        <button class="option-btn highlight-shockable" onclick="selectRhythm('VT (w/ pulse)', 'pulse')">
+          VT (w/ pulse) <span class="option-sub">With Pulse • Pauses CPR/Epi</span>
+        </button>
+        <button class="option-btn" onclick="selectRhythm('Other Perfusing Rhythm', 'pulse')">
+          Other Perfusing <span class="option-sub">With Pulse • Pauses CPR/Epi</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 2: DRUGS (With Peds-Only Calculator)
+       =================================================================== -->
+  <div class="modal-backdrop" id="drugsModal" onclick="handleBackdropClick(event, 'drugsModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">💊 Select Medication</div>
+        <button class="modal-close" onclick="closeModal('drugsModal')">✕</button>
+      </div>
+
+      <!-- Pediatric Auto-Calculated Drugs (Hidden in Adult Mode) -->
+      <div class="peds-calc-box peds-only">
+        <div class="peds-calc-title">👶 Pediatric Weight-Based Doses (Shared Weight)</div>
+        <div class="peds-input-row">
+          <input type="number" step="0.1" min="0.5" max="150" class="text-input" id="drugsWeightInput" placeholder="Enter weight (kg)" oninput="syncPedsWeight(this.value)">
+          <span style="font-size:0.85rem; font-weight:700; color:var(--text-secondary);">kg</span>
+        </div>
+        <div class="peds-dose-grid">
+          <button type="button" class="peds-dose-btn drug-peds" id="pedsEpiBtn" disabled onclick="logPedsEpi()">
+            Epinephrine (0.01 mg/kg): —
+          </button>
+          <button type="button" class="peds-dose-btn drug-peds" id="pedsAmioBtn" disabled onclick="logPedsAmio()">
+            Amiodarone (5 mg/kg): —
+          </button>
+          <button type="button" class="peds-dose-btn drug-peds" id="pedsAtroBtn" disabled onclick="logPedsAtropine()" style="grid-column: span 2;">
+            Atropine (0.02 mg/kg, max 0.5 mg): —
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-grid">
+        <button class="option-btn" onclick="selectDrug('Amiodarone 300 mg IV/IO')">Amiodarone 300 mg</button>
+        <button class="option-btn" onclick="selectDrug('Amiodarone 150 mg IV/IO')">Amiodarone 150 mg</button>
+        <button class="option-btn" onclick="selectDrug('Lidocaine 1–1.5 mg/kg IV/IO')">Lidocaine 1–1.5 mg/kg</button>
+        <button class="option-btn" onclick="selectDrug('Atropine 1 mg IV/IO')">Atropine 1 mg</button>
+        <button class="option-btn" onclick="selectDrug('Sodium Bicarbonate 50 mEq IV/IO')">Sodium Bicarb 50 mEq</button>
+        <button class="option-btn" onclick="selectDrug('Calcium Chloride / Gluconate IV/IO')">Calcium Chl / Gluc</button>
+        <button class="option-btn" onclick="selectDrug('Magnesium Sulfate 2 g IV/IO')">Magnesium Sulfate 2 g</button>
+        <button class="option-btn" onclick="selectDrug('Dextrose 50% (D50) IV')">Dextrose 50% (D50)</button>
+        <button class="option-btn" style="grid-column: span 2;" onclick="selectDrug('Normal Saline / Fluid Bolus IV/IO')">Normal Saline / Fluid Bolus</button>
+      </div>
+
+      <form class="custom-row" onsubmit="submitCustomDrug(event)">
+        <input type="text" class="text-input" id="customDrugInput" placeholder="Custom drug + dose (e.g., Tranexamic acid 1g)">
+        <button type="submit" class="custom-submit">Log</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 3: INTERVENTIONS (Pulseless-Focused)
+       =================================================================== -->
+  <div class="modal-backdrop" id="interventionsModal" onclick="handleBackdropClick(event, 'interventionsModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">🫁 Select Intervention</div>
+        <button class="modal-close" onclick="closeModal('interventionsModal')">✕</button>
+      </div>
+      <div class="modal-grid">
+        <button class="option-btn" onclick="selectIntervention('Intubation (ETT)')">Intubation (ETT)</button>
+        <button class="option-btn" onclick="selectIntervention('IV Access')">IV Access</button>
+        <button class="option-btn" onclick="selectIntervention('IO Access')">IO Access</button>
+        <button class="option-btn" onclick="selectIntervention('NGT Inserted')">NGT</button>
+        <button class="option-btn" style="grid-column: span 2;" onclick="selectIntervention('Pulse Check')">Pulse Check</button>
+      </div>
+      <form class="custom-row" onsubmit="submitCustomIntervention(event)">
+        <input type="text" class="text-input" id="customInterventionInput" placeholder="Other intervention (e.g., Needle decompression)">
+        <button type="submit" class="custom-submit" style="background-color: var(--accent-cyan-dark);">Log</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 4: CUSTOM / PEDIATRIC SHOCK
+       =================================================================== -->
+  <div class="modal-backdrop" id="shockModal" onclick="handleBackdropClick(event, 'shockModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">⚡ Shock Energy (Custom / Pediatric)</div>
+        <button class="modal-close" onclick="closeModal('shockModal')">✕</button>
+      </div>
+
+      <div class="modal-grid">
+        <button class="option-btn highlight-shockable" onclick="logShockWithEnergy('120J')">120J <span class="option-sub">Adult Biphasic</span></button>
+        <button class="option-btn highlight-shockable" onclick="logShockWithEnergy('150J')">150J <span class="option-sub">Adult Biphasic</span></button>
+        <button class="option-btn highlight-shockable" onclick="logShockWithEnergy('200J')">200J <span class="option-sub">Adult Biphasic</span></button>
+        <button class="option-btn highlight-shockable" onclick="logShockWithEnergy('360J')">360J <span class="option-sub">Monophasic / Max</span></button>
+      </div>
+
+      <form class="custom-row" onsubmit="submitCustomShock(event)">
+        <input type="number" step="any" min="1" max="1000" class="text-input" id="customShockInput" placeholder="Custom energy in Joules (e.g., 20, 50, 70)">
+        <button type="submit" class="custom-submit" style="background-color: var(--accent-amber); color: #1c1917;">Log Shock</button>
+      </form>
+
+      <div class="peds-calc-box peds-only">
+        <div class="peds-calc-title">👶 Pediatric Shock Calculator (Shared Weight)</div>
+        <div class="peds-input-row">
+          <input type="number" step="0.1" min="0.5" max="150" class="text-input" id="pedsWeightInput" placeholder="Patient weight (kg)" oninput="syncPedsWeight(this.value)">
+          <span style="font-size: 0.85rem; font-weight: 700; color: var(--text-secondary);">kg</span>
+        </div>
+        <div class="peds-dose-grid">
+          <button type="button" class="peds-dose-btn" id="peds2jBtn" disabled onclick="logPedsCalculatedShock(2)">
+            2 J/kg (Initial): —
+          </button>
+          <button type="button" class="peds-dose-btn" id="peds4jBtn" disabled onclick="logPedsCalculatedShock(4)">
+            4 J/kg (Next): —
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 5: H's & T's CHECKLIST
+       =================================================================== -->
+  <div class="modal-backdrop" id="htsModal" onclick="handleBackdropClick(event, 'htsModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">📋 H's &amp; T's Reversible Causes</div>
+        <button class="modal-close" onclick="closeModal('htsModal')">✕</button>
+      </div>
+      <div class="hts-columns">
+        <div>
+          <div class="hts-group-title">The H's</div>
+          <label class="hts-item"><input type="checkbox" value="Hypovolemia" onchange="onHtsChange()"> Hypovolemia</label>
+          <label class="hts-item"><input type="checkbox" value="Hypoxia" onchange="onHtsChange()"> Hypoxia</label>
+          <label class="hts-item"><input type="checkbox" value="H+ (Acidosis)" onchange="onHtsChange()"> H+ (Acidosis)</label>
+          <label class="hts-item"><input type="checkbox" value="Hypo-/Hyperkalemia" onchange="onHtsChange()"> Hypo-/Hyperkalemia</label>
+          <label class="hts-item"><input type="checkbox" value="Hypothermia" onchange="onHtsChange()"> Hypothermia</label>
+        </div>
+        <div>
+          <div class="hts-group-title">The T's</div>
+          <label class="hts-item"><input type="checkbox" value="Tension pneumothorax" onchange="onHtsChange()"> Tension pneumothorax</label>
+          <label class="hts-item"><input type="checkbox" value="Tamponade (cardiac)" onchange="onHtsChange()"> Tamponade (cardiac)</label>
+          <label class="hts-item"><input type="checkbox" value="Toxins" onchange="onHtsChange()"> Toxins</label>
+          <label class="hts-item"><input type="checkbox" value="Thrombosis (pulmonary)" onchange="onHtsChange()"> Thrombosis (pulmonary)</label>
+          <label class="hts-item"><input type="checkbox" value="Thrombosis (coronary)" onchange="onHtsChange()"> Thrombosis (coronary)</label>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end;">
+        <button class="custom-submit" style="background-color: var(--accent-teal); color:#042f2e;" onclick="closeModal('htsModal')">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 6: POST-ROSC TARGETS & HOT DEBRIEFING
+       =================================================================== -->
+  <div class="modal-backdrop" id="roscModal" onclick="handleBackdropClick(event, 'roscModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title" style="color:#6ee7b7;">💚 Post-ROSC Targets &amp; Hot Debrief</div>
+        <button class="modal-close" onclick="closeModal('roscModal')">✕</button>
+      </div>
+
+      <div style="font-size:0.8rem; color:var(--text-secondary); font-weight:700; text-transform:uppercase; letter-spacing:0.04em;">
+        2025 AHA Post-Cardiac Arrest Care Targets
+      </div>
+      <div class="rosc-targets-grid">
+        <div class="rosc-target-card">
+          <div class="rosc-target-label">Adult SpO₂</div>
+          <div class="rosc-target-val">90 – 98%</div>
+        </div>
+        <div class="rosc-target-card">
+          <div class="rosc-target-label">Pediatric SpO₂</div>
+          <div class="rosc-target-val">92 – 98%</div>
+        </div>
+        <div class="rosc-target-card">
+          <div class="rosc-target-label">Adult MAP</div>
+          <div class="rosc-target-val">≥ 65 mmHg</div>
+        </div>
+        <div class="rosc-target-card">
+          <div class="rosc-target-label">Temperature Control</div>
+          <div class="rosc-target-val">32 – 37.5 °C</div>
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label class="form-label" for="hotDebriefInput">Optional Hot Debrief Note (exported with log)</label>
+        <textarea class="textarea-input" id="hotDebriefInput" placeholder="What went well? What can be improved next code?" oninput="saveHotDebriefDraft()"></textarea>
+      </div>
+
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button type="button" class="pill-btn" onclick="closeModal('roscModal')">Close</button>
+        <button type="button" class="custom-submit" style="background-color: var(--accent-green); color:#052e16;" onclick="saveHotDebrief()">Save Debrief</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 7: END CODE (OUTCOME SELECTOR)
+       =================================================================== -->
+  <div class="modal-backdrop" id="endCodeModal" onclick="handleBackdropClick(event, 'endCodeModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title" style="color:#fca5a5;">■ End Code &amp; Final Outcome</div>
+        <button class="modal-close" onclick="closeModal('endCodeModal')">✕</button>
+      </div>
+      <p style="font-size: 0.85rem; color: var(--text-secondary);">
+        Freezes the master clock, stops audio alerts, and records the final outcome in your log.
+      </p>
+      <form onsubmit="submitEndCode(event)" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="outcome-radio-list">
+          <label class="outcome-radio-item">
+            <input type="radio" name="endOutcome" value="ROSC" checked> ROSC (Return of Spontaneous Circulation)
+          </label>
+          <label class="outcome-radio-item">
+            <input type="radio" name="endOutcome" value="TOR / Time of Death (TOD)"> TOR / Time of Death (TOD)
+          </label>
+          <label class="outcome-radio-item">
+            <input type="radio" name="endOutcome" value="Transferred to ICU / ED"> Transferred to ICU / ED
+          </label>
+          <label class="outcome-radio-item">
+            <input type="radio" name="endOutcome" value="Other"> Other
+          </label>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="endCodeNoteInput">Optional Final Note / Hot Debrief</label>
+          <input type="text" class="text-input" id="endCodeNoteInput" placeholder="e.g., Family updated, Dr. Smith pronounced...">
+        </div>
+
+        <div style="display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" class="pill-btn" onclick="closeModal('endCodeModal')">Cancel</button>
+          <button type="submit" class="custom-submit" style="background-color: var(--accent-red); color:#fff;">Save &amp; Freeze</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL 8: EDIT LOG ENTRY
+       =================================================================== -->
+  <div class="modal-backdrop" id="editLogModal" onclick="handleBackdropClick(event, 'editLogModal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">✎ Edit Log Entry</div>
+        <button class="modal-close" onclick="closeModal('editLogModal')">✕</button>
+      </div>
+      <form onsubmit="saveLogEdit(event)" style="display:flex; flex-direction:column; gap:12px;">
+        <input type="hidden" id="editLogId">
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label class="form-label" for="editElapsedInput">Elapsed Time (MM:SS)</label>
+            <input type="text" class="text-input" id="editElapsedInput" placeholder="02:05" required>
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="editRealTimeInput">Clock Time (HH:MM:SS)</label>
+            <input type="text" class="text-input" id="editRealTimeInput" placeholder="19:48:05" required>
+          </div>
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="editDetailInput">Event Details</label>
+          <input type="text" class="text-input" id="editDetailInput" required>
+        </div>
+        <div class="form-field" id="editShockEnergyGroup" style="display:none;">
+          <label class="form-label" for="editShockEnergyInput">Shock Energy (Joules)</label>
+          <input type="number" step="any" min="1" max="1000" class="text-input" id="editShockEnergyInput" placeholder="e.g., 200">
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end;">
+          <button type="button" class="pill-btn" onclick="closeModal('editLogModal')">Cancel</button>
+          <button type="submit" class="custom-submit" style="background-color: var(--accent-blue); color:#fff;">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast">Copied to clipboard!</div>
+
+  <!-- ===================================================================
+       JAVASCRIPT LOGIC (Drift-Corrected + localStorage + Wake Lock + Audio)
+       =================================================================== -->
+  <script>
+    const STORAGE_KEY = 'cpr_code_blue_state_v2';
+
+    // -------------------------------------------------------------------
+    // 1. STATE MANAGEMENT
+    // -------------------------------------------------------------------
+    const state = {
+      running: false,
+      ended: false,
+      startedOnce: false,
+      codeStartWallTime: null,
+      outcome: null,
+
+      // Patient Mode ('adult' | 'peds')
+      patientMode: 'adult',
+      pedsWeightKg: null,
+
+      // UI Preferences
+      lang: 'en',
+      theme: 'dark',
+
+      // Pulse / Arrest state ('pulseless' | 'pulse')
+      hasPulse: false,
+
+      // Drift-corrected accumulators (ms)
+      masterElapsedMs: 0,
+      masterLastTick: null,
+
+      cycleElapsedMs: 0,
+      cycleLastTick: null,
+      cycleAlertFired: false,
+
+      epiElapsedMs: 0,
+      epiLastTick: null,
+      epiIntervalSec: 180,
+      epiAlertActive: false,
+      epiSnoozed: false,
+      epiRepeatTimer: null,
+
+      // Counters & metadata
+      shockCount: 0,
+      epiCount: 0,
+      shockEnergy: '200J',
+      lastRhythm: '—',
+      checkedHts: [],
+      hotDebriefNote: '',
+      events: [],
+
+      // Audio
+      audioCtx: null,
+      muted: false,
+      metronomeOn: false,
+      bpm: 110,
+      metroIntervalId: null,
+
+      // Screen Wake Lock
+      wakeLock: null,
+      wakeLockEnabled: false,
+
+      // Reset double-tap guard
+      resetConfirmTimeout: null,
+      resetConfirming: false,
+
+      uiTimerId: null
+    };
+
+    // -------------------------------------------------------------------
+    // 2. AUTO-SAVE & CRASH RECOVERY (localStorage)
+    // -------------------------------------------------------------------
+    function saveState() {
+      try {
+        const snapshot = {
+          running: state.running,
+          ended: state.ended,
+          startedOnce: state.startedOnce,
+          codeStartWallTime: state.codeStartWallTime ? state.codeStartWallTime.toISOString() : null,
+          outcome: state.outcome,
+          patientMode: state.patientMode,
+          pedsWeightKg: state.pedsWeightKg,
+          lang: state.lang,
+          theme: state.theme,
+          hasPulse: state.hasPulse,
+          masterElapsedMs: state.masterElapsedMs,
+          cycleElapsedMs: state.cycleElapsedMs,
+          epiElapsedMs: state.epiElapsedMs,
+          lastSavedAt: Date.now(),
+          cycleAlertFired: state.cycleAlertFired,
+          epiIntervalSec: state.epiIntervalSec,
+          epiAlertActive: state.epiAlertActive,
+          epiSnoozed: state.epiSnoozed,
+          shockCount: state.shockCount,
+          epiCount: state.epiCount,
+          shockEnergy: state.shockEnergy,
+          lastRhythm: state.lastRhythm,
+          checkedHts: state.checkedHts,
+          hotDebriefNote: state.hotDebriefNote,
+          events: state.events,
+          bpm: state.bpm,
+          muted: state.muted
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      } catch (e) {
+        // Ignore storage quota or private-mode errors gracefully
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const s = JSON.parse(raw);
+        if (!s || typeof s !== 'object') return;
+
+        state.patientMode = s.patientMode === 'peds' ? 'peds' : 'adult';
+        state.pedsWeightKg = (typeof s.pedsWeightKg === 'number' && s.pedsWeightKg > 0) ? s.pedsWeightKg : null;
+        state.lang = s.lang === 'id' ? 'id' : 'en';
+        state.theme = s.theme === 'light' ? 'light' : 'dark';
+        state.hasPulse = !!s.hasPulse;
+        state.ended = !!s.ended;
+        state.startedOnce = !!s.startedOnce;
+        state.codeStartWallTime = s.codeStartWallTime ? new Date(s.codeStartWallTime) : null;
+        state.outcome = s.outcome || null;
+        state.epiIntervalSec = parseInt(s.epiIntervalSec, 10) || 180;
+        state.cycleAlertFired = !!s.cycleAlertFired;
+        state.epiAlertActive = !!s.epiAlertActive;
+        state.epiSnoozed = !!s.epiSnoozed;
+        state.shockCount = parseInt(s.shockCount, 10) || 0;
+        state.epiCount = parseInt(s.epiCount, 10) || 0;
+        state.shockEnergy = s.shockEnergy || '200J';
+        state.lastRhythm = s.lastRhythm || '—';
+        state.checkedHts = Array.isArray(s.checkedHts) ? s.checkedHts : [];
+        state.hotDebriefNote = s.hotDebriefNote || '';
+        state.events = Array.isArray(s.events) ? s.events : [];
+        state.bpm = parseInt(s.bpm, 10) || 110;
+        state.muted = !!s.muted;
+
+        // Recover elapsed time including while tab was closed if running
+        const now = Date.now();
+        const delta = (s.running && !s.ended && s.lastSavedAt) ? Math.max(0, now - s.lastSavedAt) : 0;
+        state.masterElapsedMs = (s.masterElapsedMs || 0) + delta;
+        state.cycleElapsedMs = (s.cycleElapsedMs || 0) + delta;
+        state.epiElapsedMs = (s.epiElapsedMs || 0) + delta;
+        state.running = !!s.running && !s.ended;
+
+        if (state.running) {
+          state.masterLastTick = now;
+          state.cycleLastTick = now;
+          state.epiLastTick = now;
+          if (!state.uiTimerId) state.uiTimerId = setInterval(tick, 100);
+          if (state.epiAlertActive && !state.epiSnoozed && !state.hasPulse) {
+            startEpiRepeatReminder();
+          }
+        }
+
+        // Sync UI
+        applyThemeUI();
+        applyLanguageUI();
+        applyPatientModeUI();
+        if (state.pedsWeightKg) syncPedsWeight(String(state.pedsWeightKg), true);
+        document.getElementById('epiIntervalSelect').value = String(state.epiIntervalSec);
+        document.getElementById('bpmSelect').value = String(state.bpm);
+        document.getElementById('shockCountBadge').textContent = String(state.shockCount);
+        document.getElementById('epiCountBadge').textContent = String(state.epiCount);
+        document.getElementById('shockBtnMeta').textContent = `Tap to log ${state.shockEnergy}`;
+        document.getElementById('lastRhythmBadge').textContent = `Last Rhythm: ${state.lastRhythm}`;
+        document.getElementById('hotDebriefInput').value = state.hotDebriefNote;
+
+        const muteBtn = document.getElementById('muteBtn');
+        if (state.muted) {
+          muteBtn.textContent = '🔇 Muted';
+          muteBtn.classList.add('muted');
+        }
+
+        document.querySelectorAll('.energy-pill').forEach((p) => {
+          p.classList.toggle('selected', p.textContent.trim() === state.shockEnergy);
+        });
+
+        document.querySelectorAll('#htsModal input[type="checkbox"]').forEach((cb) => {
+          cb.checked = state.checkedHts.includes(cb.value);
+        });
+        updateHtsCountUI();
+        updateStartPauseUI();
+
+        if (state.startedOnce) {
+          showToast('Previous session restored');
+        }
+      } catch (e) {
+        // Ignore corrupt saved state
+      }
+    }
+
+    // -------------------------------------------------------------------
+    // 3. SCREEN WAKE LOCK API
+    // -------------------------------------------------------------------
+    async function requestWakeLock() {
+      if (!('wakeLock' in navigator)) return false;
+      try {
+        if (state.wakeLock) return true;
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        state.wakeLockEnabled = true;
+        state.wakeLock.addEventListener('release', () => {
+          state.wakeLock = null;
+          updateWakeLockUI();
+        });
+        updateWakeLockUI();
+        return true;
+      } catch (err) {
+        updateWakeLockUI();
+        return false;
+      }
+    }
+
+    async function releaseWakeLock() {
+      state.wakeLockEnabled = false;
+      if (state.wakeLock) {
+        try { await state.wakeLock.release(); } catch (e) {}
+        state.wakeLock = null;
+      }
+      updateWakeLockUI();
+    }
+
+    async function toggleWakeLock() {
+      if (!('wakeLock' in navigator)) {
+        showToast('Wake Lock not supported on this browser');
+        return;
+      }
+      if (state.wakeLock) {
+        await releaseWakeLock();
+        showToast('Screen Wake Lock OFF');
+      } else {
+        const ok = await requestWakeLock();
+        if (ok) showToast('Screen Wake Lock ON');
+      }
+    }
+
+    function updateWakeLockUI() {
+      const btn = document.getElementById('wakeLockBtn');
+      if (state.wakeLock) {
+        btn.textContent = '☀ Wake: ON';
+        btn.classList.add('wake-active');
+      } else {
+        btn.textContent = '☀ Wake: OFF';
+        btn.classList.remove('wake-active');
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && state.running && state.wakeLockEnabled && !state.wakeLock) {
+        requestWakeLock();
+      }
+    });
+
+    // -------------------------------------------------------------------
+    // 4. ADULT / PEDS MODE TOGGLE
+    // -------------------------------------------------------------------
+    function setPatientMode(mode) {
+      state.patientMode = mode === 'peds' ? 'peds' : 'adult';
+      applyPatientModeUI();
+      saveState();
+      showToast(state.patientMode === 'peds' ? 'Pediatric mode ON' : 'Adult mode ON');
+    }
+
+    function applyPatientModeUI() {
+      const isPeds = state.patientMode === 'peds';
+      document.body.classList.toggle('mode-adult', !isPeds);
+      document.body.classList.toggle('mode-peds', isPeds);
+
+      const adultBtn = document.getElementById('modeAdultBtn');
+      const pedsBtn = document.getElementById('modePedsBtn');
+      adultBtn.classList.toggle('active', !isPeds);
+      pedsBtn.classList.toggle('active', isPeds);
+      pedsBtn.classList.toggle('peds', isPeds);
+
+      document.getElementById('drugsBtnMeta').textContent = isPeds ? 'ACLS + Peds calc, Custom' : 'ACLS meds & Custom';
+
+      const epiMeta = document.getElementById('epiBtnMeta');
+      if (isPeds && state.pedsWeightKg) {
+        const epiMg = Math.min(1, +(state.pedsWeightKg * 0.01).toFixed(2));
+        epiMeta.textContent = `Peds: ${epiMg} mg (${state.pedsWeightKg} kg)`;
+      } else {
+        epiMeta.textContent = '1 mg IV/IO • Resets ding';
+      }
+    }
+
+    // -------------------------------------------------------------------
+    // 5. WEB AUDIO API (Zero External Files)
+    // -------------------------------------------------------------------
+    function ensureAudioContext() {
+      if (!state.audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) state.audioCtx = new AudioCtx();
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playMetronomeClick() {
+      if (state.muted || !state.audioCtx) return;
+      const ctx = state.audioCtx;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1000, now);
+      osc.frequency.exponentialRampToValueAtTime(220, now + 0.035);
+      gain.gain.setValueAtTime(0.45, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.05);
+    }
+
+    function playEpiDing(force = false) {
+      if (!force && state.muted) return;
+      ensureAudioContext();
+      if (!state.audioCtx) return;
+      const ctx = state.audioCtx;
+      const now = ctx.currentTime;
+      [1760, 2093].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        const peak = idx === 0 ? 0.5 : 0.22;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0008, now + (idx === 0 ? 1.25 : 0.7));
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.3);
+      });
+    }
+
+    function playRhythmCheckAlert() {
+      if (state.muted || !state.audioCtx) return;
+      const ctx = state.audioCtx;
+      const now = ctx.currentTime;
+      [0, 0.22].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.linearRampToValueAtTime(0.28, now + offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.17);
+      });
+    }
+
+    function testEpiDing() {
+      playEpiDing(true);
+      showToast('🔔 Epinephrine Ding Played');
+    }
+
+    function toggleMute() {
+      ensureAudioContext();
+      state.muted = !state.muted;
+      const btn = document.getElementById('muteBtn');
+      if (state.muted) {
+        btn.textContent = '🔇 Muted';
+        btn.classList.add('muted');
+      } else {
+        btn.textContent = '🔊 Sound ON';
+        btn.classList.remove('muted');
+      }
+      saveState();
+    }
+
+    function toggleMetronome() {
+      ensureAudioContext();
+      state.metronomeOn = !state.metronomeOn;
+      updateMetronomeUI();
+      if (state.metronomeOn) startMetronomeLoop();
+      else stopMetronomeLoop();
+    }
+
+    function startMetronomeLoop() {
+      stopMetronomeLoop();
+      playMetronomeClick();
+      state.metroIntervalId = setInterval(playMetronomeClick, 60000 / state.bpm);
+    }
+
+    function stopMetronomeLoop() {
+      if (state.metroIntervalId) {
+        clearInterval(state.metroIntervalId);
+        state.metroIntervalId = null;
+      }
+    }
+
+    function updateBpm(val) {
+      state.bpm = parseInt(val, 10) || 110;
+      if (state.metronomeOn) startMetronomeLoop();
+      updateMetronomeUI();
+      saveState();
+    }
+
+    function updateMetronomeUI() {
+      const btn = document.getElementById('metroBtn');
+      if (state.metronomeOn) {
+        btn.textContent = `🎵 Metronome: ON (${state.bpm})`;
+        btn.classList.add('active');
+      } else {
+        btn.textContent = '🎵 Metronome: OFF';
+        btn.classList.remove('active');
+      }
+    }
+
+    // -------------------------------------------------------------------
+    // 6. DRIFT-CORRECTED TIMERS & END CODE
+    // -------------------------------------------------------------------
+    function startTimersIfNeeded() {
+      if (state.ended) return;
+      if (!state.startedOnce) {
+        state.startedOnce = true;
+        state.codeStartWallTime = new Date();
+        addLog('System', 'Code Blue Started');
+      }
+      if (!state.running) {
+        const now = Date.now();
+        state.running = true;
+        state.masterLastTick = now;
+        state.cycleLastTick = now;
+        state.epiLastTick = now;
+        updateStartPauseUI();
+        requestWakeLock();
+        if (!state.uiTimerId) state.uiTimerId = setInterval(tick, 100);
+        saveState();
+      }
+    }
+
+    function toggleStartPause() {
+      ensureAudioContext();
+      if (state.ended) {
+        showToast('Code ended — tap RESET for a new code');
+        return;
+      }
+      if (!state.running) {
+        startTimersIfNeeded();
+      } else {
+        tick();
+        state.running = false;
+        updateStartPauseUI();
+        saveState();
+      }
+    }
+
+    function finalizeCode(outcomeLabel) {
+      tick();
+      state.running = false;
+      state.ended = true;
+      state.outcome = outcomeLabel;
+      stopEpiRepeatReminder();
+      stopMetronomeLoop();
+      state.metronomeOn = false;
+      updateMetronomeUI();
+      releaseWakeLock();
+
+      const noteInput = document.getElementById('endCodeNoteInput');
+      const finalNote = noteInput.value.trim();
+      const detail = finalNote ? `${outcomeLabel} — ${finalNote}` : outcomeLabel;
+      if (finalNote && !state.hotDebriefNote) {
+        state.hotDebriefNote = finalNote;
+        document.getElementById('hotDebriefInput').value = finalNote;
+      }
+      addLog('Outcome', detail);
+      noteInput.value = '';
+
+      updateStartPauseUI();
+      renderTimers();
+      closeModal('endCodeModal');
+      saveState();
+      showToast(`Code ended: ${outcomeLabel}`);
+    }
+
+    function submitEndCode(event) {
+      event.preventDefault();
+      const selected = document.querySelector('input[name="endOutcome"]:checked');
+      finalizeCode(selected ? selected.value : 'ROSC');
+    }
+
+    function updateStartPauseUI() {
+      const btn = document.getElementById('startPauseBtn');
+      const status = document.getElementById('codeStatusText');
+      if (state.ended) {
+        btn.innerHTML = t('resumeBtn');
+        btn.classList.remove('btn-pause');
+        btn.classList.add('btn-start');
+        status.textContent = `ENDED — ${state.outcome || 'COMPLETE'}`;
+        status.style.color = '#fca5a5';
+      } else if (state.running) {
+        btn.innerHTML = t('pauseBtn');
+        btn.classList.remove('btn-start');
+        btn.classList.add('btn-pause');
+        status.textContent = state.lang === 'id' ? 'KODE BERLANGSUNG' : 'CODE IN PROGRESS';
+        status.style.color = '#34d399';
+      } else if (state.startedOnce) {
+        btn.innerHTML = t('resumeBtn');
+        btn.classList.remove('btn-pause');
+        btn.classList.add('btn-start');
+        status.textContent = state.lang === 'id' ? 'DIJEDA' : 'PAUSED';
+        status.style.color = '#fbbf24';
+      } else {
+        btn.innerHTML = t('startBtn');
+        btn.classList.remove('btn-pause');
+        btn.classList.add('btn-start');
+        status.textContent = t('readyText');
+        status.style.color = '';
+      }
+    }
+
+    function tick() {
+      const now = Date.now();
+      if (state.running) {
+        state.masterElapsedMs += (now - state.masterLastTick);
+        state.masterLastTick = now;
+
+        // Pause CPR cycle & Epinephrine timers while With Pulse is active
+        if (!state.hasPulse) {
+          state.cycleElapsedMs += (now - state.cycleLastTick);
+          state.epiElapsedMs += (now - state.epiLastTick);
+        }
+        state.cycleLastTick = now;
+        state.epiLastTick = now;
+      }
+      renderTimers();
+    }
+
+    function renderTimers() {
+      document.getElementById('masterTimer').textContent = formatHMS(state.masterElapsedMs);
+
+      const cycleSec = Math.floor(state.cycleElapsedMs / 1000);
+      document.getElementById('cycleTimer').textContent = formatMS(state.cycleElapsedMs);
+      const cycleCard = document.getElementById('cycleCard');
+      const cycleSub = document.getElementById('cycleSub');
+      cycleCard.classList.remove('state-amber', 'state-red');
+      if (state.hasPulse) {
+        cycleSub.textContent = 'PAUSED — WITH PULSE';
+      } else if (state.running && cycleSec >= 120) {
+        cycleCard.classList.add('state-red');
+        cycleSub.textContent = 'CHECK RHYTHM NOW!';
+        if (!state.cycleAlertFired) {
+          state.cycleAlertFired = true;
+          playRhythmCheckAlert();
+          saveState();
+        }
+      } else if (state.running && cycleSec >= 110) {
+        cycleCard.classList.add('state-amber');
+        cycleSub.textContent = 'Prepare to check rhythm';
+      } else {
+        cycleSub.textContent = 'Check at 2:00';
+      }
+
+      const epiSec = Math.floor(state.epiElapsedMs / 1000);
+      document.getElementById('epiTimer').textContent = formatMS(state.epiElapsedMs);
+      const epiCard = document.getElementById('epiCard');
+      const epiBtn = document.getElementById('epiActionBtn');
+      const epiSub = document.getElementById('epiSub');
+      const snoozeBtn = document.getElementById('snoozeBtn');
+      const remainingSec = state.epiIntervalSec - epiSec;
+
+      if (state.hasPulse) {
+        epiCard.classList.remove('state-red');
+        epiBtn.classList.remove('epi-due-flash');
+        snoozeBtn.style.display = 'none';
+        epiSub.textContent = 'PAUSED — WITH PULSE';
+      } else if (state.running && remainingSec <= 0) {
+        if (!state.epiAlertActive) {
+          state.epiAlertActive = true;
+          if (!state.epiSnoozed) {
+            playEpiDing();
+            startEpiRepeatReminder();
+          }
+          saveState();
+        }
+        epiSub.textContent = `DUE NOW (+${formatMS(Math.abs(remainingSec) * 1000)})`;
+        if (!state.epiSnoozed) {
+          epiCard.classList.add('state-red');
+          epiBtn.classList.add('epi-due-flash');
+          snoozeBtn.style.display = 'inline-flex';
+        } else {
+          epiCard.classList.remove('state-red');
+          epiBtn.classList.remove('epi-due-flash');
+          snoozeBtn.style.display = 'none';
+        }
+      } else {
+        epiCard.classList.remove('state-red');
+        epiBtn.classList.remove('epi-due-flash');
+        snoozeBtn.style.display = 'none';
+        epiSub.textContent = `Due in ${formatMS(Math.max(0, remainingSec) * 1000)}`;
+      }
+    }
+
+    function startEpiRepeatReminder() {
+      stopEpiRepeatReminder();
+      state.epiRepeatTimer = setInterval(() => {
+        if (state.running && state.epiAlertActive && !state.epiSnoozed) playEpiDing();
+      }, 15000);
+    }
+
+    function stopEpiRepeatReminder() {
+      if (state.epiRepeatTimer) {
+        clearInterval(state.epiRepeatTimer);
+        state.epiRepeatTimer = null;
+      }
+    }
+
+    function snoozeEpiAlert() {
+      state.epiSnoozed = true;
+      stopEpiRepeatReminder();
+      renderTimers();
+      saveState();
+      showToast('Epinephrine alert snoozed');
+    }
+
+    function updateEpiInterval(val) {
+      state.epiIntervalSec = parseInt(val, 10) || 180;
+      state.epiAlertActive = false;
+      state.epiSnoozed = false;
+      stopEpiRepeatReminder();
+      renderTimers();
+      saveState();
+    }
+
+    function resetCycleTimer() {
+      state.cycleElapsedMs = 0;
+      state.cycleLastTick = Date.now();
+      state.cycleAlertFired = false;
+      renderTimers();
+    }
+
+    function resetEpiTimer() {
+      state.epiElapsedMs = 0;
+      state.epiLastTick = Date.now();
+      state.epiAlertActive = false;
+      state.epiSnoozed = false;
+      stopEpiRepeatReminder();
+      renderTimers();
+    }
+
+    function handleResetClick() {
+      const btn = document.getElementById('resetBtn');
+      if (!state.resetConfirming) {
+        state.resetConfirming = true;
+        btn.classList.add('confirming');
+        btn.textContent = '⚠ TAP AGAIN';
+        state.resetConfirmTimeout = setTimeout(() => {
+          state.resetConfirming = false;
+          btn.classList.remove('confirming');
+          btn.textContent = '↺ RESET';
+        }, 3000);
+        return;
+      }
+
+      clearTimeout(state.resetConfirmTimeout);
+      state.resetConfirming = false;
+      btn.classList.remove('confirming');
+      btn.textContent = '↺ RESET';
+
+      state.running = false;
+      state.ended = false;
+      state.startedOnce = false;
+      state.codeStartWallTime = null;
+      state.outcome = null;
+      state.hasPulse = false;
+      state.masterElapsedMs = 0;
+      state.cycleElapsedMs = 0;
+      state.epiElapsedMs = 0;
+      state.cycleAlertFired = false;
+      state.epiAlertActive = false;
+      state.epiSnoozed = false;
+      state.shockCount = 0;
+      state.epiCount = 0;
+      state.lastRhythm = '—';
+      state.checkedHts = [];
+      state.hotDebriefNote = '';
+      state.events = [];
+
+      document.getElementById('hotDebriefInput').value = '';
+      document.querySelectorAll('#htsModal input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
+      updateHtsCountUI();
+
+      stopEpiRepeatReminder();
+      stopMetronomeLoop();
+      state.metronomeOn = false;
+      updateMetronomeUI();
+      releaseWakeLock();
+      updateStartPauseUI();
+
+      document.getElementById('shockCountBadge').textContent = '0';
+      document.getElementById('epiCountBadge').textContent = '0';
+      document.getElementById('lastRhythmBadge').textContent = 'Last Rhythm: —';
+
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+
+      renderTimers();
+      renderLog();
+      showToast('Code timer & log reset');
+    }
+
+    // -------------------------------------------------------------------
+    // 7. SHARED PEDIATRIC WEIGHT CALCULATOR
+    // -------------------------------------------------------------------
+    function syncPedsWeight(rawVal, skipSave = false) {
+      const val = rawVal === '' ? null : parseFloat(rawVal);
+      state.pedsWeightKg = (val !== null && !isNaN(val) && val > 0) ? val : null;
+
+      ['headerWeightInput', 'pedsWeightInput', 'drugsWeightInput'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.value !== String(rawVal)) el.value = rawVal;
+      });
+
+      const b2 = document.getElementById('peds2jBtn');
+      const b4 = document.getElementById('peds4jBtn');
+      const bEpi = document.getElementById('pedsEpiBtn');
+      const bAmio = document.getElementById('pedsAmioBtn');
+      const bAtro = document.getElementById('pedsAtroBtn');
+      const epiMeta = document.getElementById('epiBtnMeta');
+
+      if (!state.pedsWeightKg) {
+        b2.disabled = b4.disabled = bEpi.disabled = bAmio.disabled = bAtro.disabled = true;
+        b2.textContent = '2 J/kg (Initial): —';
+        b4.textContent = '4 J/kg (Next): —';
+        bEpi.textContent = 'Epinephrine (0.01 mg/kg): —';
+        bAmio.textContent = 'Amiodarone (5 mg/kg): —';
+        bAtro.textContent = 'Atropine (0.02 mg/kg, max 0.5 mg): —';
+        epiMeta.textContent = '1 mg IV/IO • Resets ding';
+      } else {
+        const w = state.pedsWeightKg;
+        const d2 = Math.round(w * 2);
+        const d4 = Math.round(w * 4);
+        const epiMg = Math.min(1, +(w * 0.01).toFixed(2));
+        const amioMg = Math.min(300, Math.round(w * 5));
+        const atroMg = Math.min(0.5, +(w * 0.02).toFixed(2));
+
+        b2.disabled = b4.disabled = bEpi.disabled = bAmio.disabled = bAtro.disabled = false;
+        b2.textContent = `2 J/kg (Initial): ${d2}J`;
+        b4.textContent = `4 J/kg (Next): ${d4}J`;
+        bEpi.textContent = `Epi (0.01 mg/kg): ${epiMg} mg`;
+        bAmio.textContent = `Amio (5 mg/kg): ${amioMg} mg`;
+        bAtro.textContent = `Atropine (0.02 mg/kg): ${atroMg} mg`;
+        if (state.patientMode === 'peds') {
+          epiMeta.textContent = `Peds: ${epiMg} mg (${w} kg)`;
+        }
+      }
+      if (!skipSave) saveState();
+    }
+
+    function logPedsEpi() {
+      if (!state.pedsWeightKg) return;
+      const mg = Math.min(1, +(state.pedsWeightKg * 0.01).toFixed(2));
+      ensureAudioContext();
+      startTimersIfNeeded();
+      state.epiCount += 1;
+      document.getElementById('epiCountBadge').textContent = String(state.epiCount);
+      addLog('Epinephrine', `Epinephrine ${mg} mg IV/IO (Peds ${state.pedsWeightKg} kg, Dose #${state.epiCount})`);
+      resetEpiTimer();
+      closeModal('drugsModal');
+    }
+
+    function logPedsAmio() {
+      if (!state.pedsWeightKg) return;
+      const mg = Math.min(300, Math.round(state.pedsWeightKg * 5));
+      selectDrug(`Amiodarone ${mg} mg IV/IO (Peds ${state.pedsWeightKg} kg)`);
+    }
+
+    function logPedsAtropine() {
+      if (!state.pedsWeightKg) return;
+      const mg = Math.min(0.5, +(state.pedsWeightKg * 0.02).toFixed(2));
+      selectDrug(`Atropine ${mg} mg IV/IO (Peds ${state.pedsWeightKg} kg)`);
+    }
+
+    // -------------------------------------------------------------------
+    // 8. EVENT LOGGING, EDITING & ACTIONS
+    // -------------------------------------------------------------------
+    function addLog(category, detail, meta = {}) {
+      const entry = {
+        id: Date.now() + Math.random(),
+        elapsedMs: state.masterElapsedMs,
+        realTime: formatClock(new Date()),
+        category,
+        detail,
+        ...meta
+      };
+      state.events.unshift(entry);
+      sortEventsByElapsed();
+      renderLog();
+      saveState();
+    }
+
+    function sortEventsByElapsed() {
+      state.events.sort((a, b) => b.elapsedMs - a.elapsedMs);
+    }
+
+    function deleteLog(id) {
+      const target = state.events.find((e) => e.id === id);
+      if (target) {
+        if (target.category === 'Shock' && state.shockCount > 0) {
+          state.shockCount -= 1;
+          document.getElementById('shockCountBadge').textContent = String(state.shockCount);
+        } else if (target.category === 'Epinephrine' && state.epiCount > 0) {
+          state.epiCount -= 1;
+          document.getElementById('epiCountBadge').textContent = String(state.epiCount);
+        }
+      }
+      state.events = state.events.filter((e) => e.id !== id);
+      renderLog();
+      saveState();
+    }
+
+    function openEditLog(id) {
+      const entry = state.events.find((e) => e.id === id);
+      if (!entry) return;
+      document.getElementById('editLogId').value = String(entry.id);
+      document.getElementById('editElapsedInput').value = formatMS(entry.elapsedMs);
+      document.getElementById('editRealTimeInput').value = entry.realTime;
+      document.getElementById('editDetailInput').value = entry.detail;
+
+      const shockGroup = document.getElementById('editShockEnergyGroup');
+      const shockInput = document.getElementById('editShockEnergyInput');
+      if (entry.category === 'Shock') {
+        shockGroup.style.display = 'flex';
+        const numeric = entry.shockEnergyNum != null
+          ? entry.shockEnergyNum
+          : (parseFloat(String(entry.detail).match(/\(([\d.]+)\s*J\)/i)?.[1]) || '');
+        shockInput.value = numeric;
+      } else {
+        shockGroup.style.display = 'none';
+        shockInput.value = '';
+      }
+      openModal('editLogModal');
+    }
+
+    function parseMMSS(str) {
+      const parts = String(str).trim().split(':').map((p) => Number(p));
+      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1]) && parts[0] >= 0 && parts[1] >= 0) {
+        return (parts[0] * 60 + parts[1]) * 1000;
+      }
+      if (parts.length === 3 && parts.every((n) => !isNaN(n) && n >= 0)) {
+        return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+      }
+      return null;
+    }
+
+    function saveLogEdit(event) {
+      event.preventDefault();
+      const id = Number(document.getElementById('editLogId').value);
+      const entry = state.events.find((e) => e.id === id);
+      if (!entry) return;
+
+      const parsedMs = parseMMSS(document.getElementById('editElapsedInput').value);
+      if (parsedMs === null) {
+        showToast('Use MM:SS format for elapsed time');
+        return;
+      }
+
+      entry.elapsedMs = parsedMs;
+      entry.realTime = document.getElementById('editRealTimeInput').value.trim() || entry.realTime;
+      let newDetail = document.getElementById('editDetailInput').value.trim() || entry.detail;
+
+      if (entry.category === 'Shock') {
+        const energyRaw = document.getElementById('editShockEnergyInput').value.trim();
+        if (energyRaw !== '') {
+          const energyNum = parseFloat(energyRaw);
+          if (!isNaN(energyNum) && energyNum > 0) {
+            entry.shockEnergyNum = energyNum;
+            const energyLabel = `${energyNum}J`;
+            if (/\([\d.]+\s*J\)/i.test(newDetail)) {
+              newDetail = newDetail.replace(/\([\d.]+\s*J\)/i, `(${energyLabel})`);
+            } else {
+              newDetail = `${newDetail} (${energyLabel})`;
+            }
+          }
+        }
+      }
+
+      entry.detail = newDetail;
+      sortEventsByElapsed();
+      renderLog();
+      saveState();
+      closeModal('editLogModal');
+      showToast('Log entry updated');
+    }
+
+    function renderLog() {
+      const list = document.getElementById('logList');
+      const countLabel = document.getElementById('eventCountLabel');
+      countLabel.textContent = `${state.events.length} event${state.events.length === 1 ? '' : 's'}`;
+
+      if (state.events.length === 0) {
+        list.innerHTML = `<div class="log-empty">${t('emptyLog')}</div>`;
+        return;
+      }
+
+      list.innerHTML = state.events.map((e) => `
+        <div class="log-item cat-${escapeHtml(e.category)}">
+          <div class="log-content">
+            <div class="log-timestamps">
+              <span>[${formatMS(e.elapsedMs)}]</span>
+              <span>${escapeHtml(e.realTime)}</span>
+              <span class="log-cat-tag">${escapeHtml(e.category)}</span>
+            </div>
+            <div class="log-detail">${escapeHtml(e.detail)}</div>
+          </div>
+          <div class="log-actions">
+            <button class="log-edit-btn" title="Edit entry" onclick="openEditLog(${e.id})">✎</button>
+            <button class="log-delete-btn" title="Delete entry" onclick="deleteLog(${e.id})">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function setRhythmModalTab(tab) {
+      const isPulse = tab === 'pulse';
+      document.getElementById('tabPulselessBtn').classList.toggle('active-pulseless', !isPulse);
+      document.getElementById('tabPulseBtn').classList.toggle('active-pulse', isPulse);
+      document.getElementById('rhythmPulselessGrid').style.display = isPulse ? 'none' : 'grid';
+      document.getElementById('rhythmPulseGrid').style.display = isPulse ? 'grid' : 'none';
+    }
+
+    function selectRhythm(rhythmName, pulseState = 'pulseless', isRosc = false) {
+      ensureAudioContext();
+      startTimersIfNeeded();
+
+      const wasWithPulse = state.hasPulse;
+      let label = rhythmName;
+
+      if (pulseState === 'pulse') {
+        state.hasPulse = true;
+        stopEpiRepeatReminder();
+        label = `${rhythmName} (With Pulse) [CPR/Epi timers paused]`;
+      } else {
+        state.hasPulse = false;
+        if (wasWithPulse) {
+          label = `${rhythmName} (Pulseless — Re-arrest) [CPR/Epi timers resumed]`;
+          resetEpiTimer();
+        } else {
+          label = `${rhythmName} (Pulseless)`;
+        }
+        resetCycleTimer();
+      }
+
+      state.lastRhythm = label;
+      document.getElementById('lastRhythmBadge').textContent = `Last Rhythm: ${rhythmName}`;
+      addLog('Rhythm', label);
+      renderTimers();
+      closeModal('rhythmModal');
+      if (isRosc) openModal('roscModal');
+    }
+
+    function saveHotDebriefDraft() {
+      state.hotDebriefNote = document.getElementById('hotDebriefInput').value;
+      saveState();
+    }
+
+    function saveHotDebrief() {
+      state.hotDebriefNote = document.getElementById('hotDebriefInput').value.trim();
+      saveState();
+      closeModal('roscModal');
+      showToast('Hot debrief note saved');
+    }
+
+    function onHtsChange() {
+      state.checkedHts = Array.from(document.querySelectorAll('#htsModal input[type="checkbox"]:checked'))
+        .map((cb) => cb.value);
+      updateHtsCountUI();
+      saveState();
+    }
+
+    function updateHtsCountUI() {
+      document.getElementById('htsCountBadge').textContent = `${state.checkedHts.length}/10`;
+    }
+
+    function setShockEnergy(energy, el) {
+      state.shockEnergy = energy;
+      document.querySelectorAll('.energy-pill').forEach((p) => p.classList.remove('selected'));
+      el.classList.add('selected');
+      document.getElementById('shockBtnMeta').textContent = `Tap to log ${energy}`;
+      saveState();
+    }
+
+    function logShock() {
+      logShockWithEnergy(state.shockEnergy);
+    }
+
+    function logShockWithEnergy(energyStr) {
+      ensureAudioContext();
+      startTimersIfNeeded();
+      state.shockCount += 1;
+      document.getElementById('shockCountBadge').textContent = String(state.shockCount);
+      const numeric = parseFloat(energyStr);
+      addLog(
+        'Shock',
+        `Defibrillation Shock #${state.shockCount} (${energyStr})`,
+        !isNaN(numeric) ? { shockEnergyNum: numeric } : {}
+      );
+      closeModal('shockModal');
+    }
+
+    function submitCustomShock(event) {
+      event.preventDefault();
+      const input = document.getElementById('customShockInput');
+      const val = parseFloat(input.value);
+      if (isNaN(val) || val <= 0) {
+        showToast('Enter a valid Joule value');
+        return;
+      }
+      const label = `${val}J`;
+      state.shockEnergy = label;
+      document.getElementById('shockBtnMeta').textContent = `Tap to log ${label}`;
+      document.querySelectorAll('.energy-pill').forEach((p) => p.classList.remove('selected'));
+      logShockWithEnergy(label);
+      input.value = '';
+    }
+
+    function logPedsCalculatedShock(jPerKg) {
+      if (!state.pedsWeightKg) return;
+      const joules = Math.round(state.pedsWeightKg * jPerKg);
+      const label = `${joules}J`;
+      state.shockEnergy = label;
+      document.getElementById('shockBtnMeta').textContent = `Tap to log ${label}`;
+      document.querySelectorAll('.energy-pill').forEach((p) => p.classList.remove('selected'));
+      logShockWithEnergy(label);
+    }
+
+    function logEpinephrine() {
+      if (state.patientMode === 'peds' && state.pedsWeightKg) {
+        logPedsEpi();
+        return;
+      }
+      ensureAudioContext();
+      startTimersIfNeeded();
+      state.epiCount += 1;
+      document.getElementById('epiCountBadge').textContent = String(state.epiCount);
+      addLog('Epinephrine', `Epinephrine 1 mg IV/IO (Dose #${state.epiCount})`);
+      resetEpiTimer();
+    }
+
+    function selectDrug(drugLabel) {
+      ensureAudioContext();
+      startTimersIfNeeded();
+      addLog('Drug', drugLabel);
+      closeModal('drugsModal');
+    }
+
+    function submitCustomDrug(event) {
+      event.preventDefault();
+      const input = document.getElementById('customDrugInput');
+      const val = input.value.trim();
+      if (!val) return;
+      selectDrug(val);
+      input.value = '';
+    }
+
+    function selectIntervention(label) {
+      ensureAudioContext();
+      startTimersIfNeeded();
+      addLog('Intervention', label);
+      closeModal('interventionsModal');
+    }
+
+    function submitCustomIntervention(event) {
+      event.preventDefault();
+      const input = document.getElementById('customInterventionInput');
+      const val = input.value.trim();
+      if (!val) return;
+      selectIntervention(val);
+      input.value = '';
+    }
+
+    function addQuickNote(event) {
+      event.preventDefault();
+      const input = document.getElementById('quickNoteInput');
+      const val = input.value.trim();
+      if (!val) return;
+      ensureAudioContext();
+      startTimersIfNeeded();
+      addLog('Note', val);
+      input.value = '';
+    }
+
+    // -------------------------------------------------------------------
+    // 9. MODALS & EXPORT
+    // -------------------------------------------------------------------
+    function openModal(id) {
+      ensureAudioContext();
+      document.getElementById(id).classList.add('open');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function handleBackdropClick(event, id) {
+      if (event.target.id === id) closeModal(id);
+    }
+
+    function copyLogAsText() {
+      const startDateStr = state.codeStartWallTime
+        ? state.codeStartWallTime.toLocaleString()
+        : new Date().toLocaleString();
+
+      const modeLine = state.patientMode === 'peds'
+        ? `Pediatric${state.pedsWeightKg ? ` (${state.pedsWeightKg} kg)` : ''}`
+        : 'Adult';
+
+      const lines = [
+        '=== CODE BLUE / CPR RECORD ===',
+        `Date / Start Time : ${startDateStr}`,
+        `Patient Mode      : ${modeLine}`,
+        `Total Duration    : ${formatHMS(state.masterElapsedMs)}`,
+        `Total Shocks      : ${state.shockCount}`,
+        `Total Epinephrine : ${state.epiCount}`,
+        `Last Rhythm       : ${state.lastRhythm}`,
+        `Outcome           : ${state.outcome || 'In Progress / Not Recorded'}`
+      ];
+
+      lines.push('', '--- TIMELINE (Chronological) ---');
+      const chronological = [...state.events].reverse();
+      if (chronological.length === 0) {
+        lines.push('(No events recorded)');
+      } else {
+        chronological.forEach((e) => {
+          lines.push(`[${formatMS(e.elapsedMs)}] [${e.realTime}] ${e.category} - ${e.detail}`);
+        });
+      }
+
+      if (state.checkedHts.length > 0) {
+        lines.push('', "--- H's & T's CHECKED ---");
+        state.checkedHts.forEach((item) => lines.push(`- ${item}`));
+      }
+
+      const debrief = (state.hotDebriefNote || document.getElementById('hotDebriefInput').value || '').trim();
+      if (debrief) {
+        lines.push('', '--- HOT DEBRIEF ---', debrief);
+      }
+
+      const text = lines.join('\n');
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Copied to clipboard!');
+      } catch (err) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard!'));
+        } else {
+          showToast('Copy failed — please select manually');
+        }
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // -------------------------------------------------------------------
+    // 10. HELPERS & KEYBOARD SHORTCUTS
+    // -------------------------------------------------------------------
+    const I18N = {
+      en: {
+        masterLabel: 'Master Code Timer',
+        cycleLabel: 'CPR / Rhythm Check (2:00)',
+        epiLabel: 'Since Last Epinephrine',
+        readyText: 'READY — TAP START CODE',
+        startBtn: '▶ START CODE',
+        pauseBtn: '⏸ PAUSE',
+        resumeBtn: '▶ RESUME',
+        endBtn: '■ END CODE',
+        resetBtn: '↺ RESET',
+        actionsTitle: 'Code Blue Actions',
+        rhythmName: 'Rhythm',
+        rhythmMeta: 'Logs & resets 2:00 check',
+        shockName: 'Shock',
+        epiName: 'Epinephrine',
+        drugsName: 'Drugs',
+        interventionsName: 'Interventions',
+        htsName: "H's & T's",
+        htsMeta: 'Reversible causes checklist',
+        shockEnergyLabel: '⚡ Shock Energy:',
+        logTitle: 'Chronological Event Log',
+        copyBtn: '📋 COPY LOG AS TEXT',
+        notePlaceholder: 'Add quick note (e.g., family notified, labs sent)...',
+        addBtn: 'Add',
+        emptyLog: 'No events recorded yet.<br>Tap <strong>START CODE</strong> or any action button to begin.',
+        copied: 'Copied to clipboard!',
+        lightBtn: '☀️ Light',
+        darkBtn: '🌙 Dark',
+        adultBtn: 'Adult',
+        pedsBtn: 'Peds'
+      },
+      id: {
+        masterLabel: 'Timer Utama Kode',
+        cycleLabel: 'RJP / Cek Irama (2:00)',
+        epiLabel: 'Sejak Epinefrin Terakhir',
+        readyText: 'SIAP — TEKAN MULAI',
+        startBtn: '▶ MULAI KODE',
+        pauseBtn: '⏸ JEDA',
+        resumeBtn: '▶ LANJUT',
+        endBtn: '■ AKHIRI KODE',
+        resetBtn: '↺ RESET',
+        actionsTitle: 'Tindakan Kode Biru',
+        rhythmName: 'Irama',
+        rhythmMeta: 'Catat & reset cek 2:00',
+        shockName: 'Kejut Listrik',
+        epiName: 'Epinefrin',
+        drugsName: 'Obat-obatan',
+        interventionsName: 'Intervensi',
+        htsName: "H's & T's",
+        htsMeta: 'Daftar penyebab reversibel',
+        shockEnergyLabel: '⚡ Energi Kejut:',
+        logTitle: 'Catatan Kronologis',
+        copyBtn: '📋 SALIN CATATAN',
+        notePlaceholder: 'Tambah catatan cepat (mis. keluarga diberi tahu)...',
+        addBtn: 'Tambah',
+        emptyLog: 'Belum ada kejadian tercatat.<br>Tekan <strong>MULAI KODE</strong> atau tombol tindakan untuk memulai.',
+        copied: 'Berhasil disalin!',
+        lightBtn: '☀️ Terang',
+        darkBtn: '🌙 Gelap',
+        adultBtn: 'Dewasa',
+        pedsBtn: 'Anak'
+      }
+    };
+
+    function t(key) {
+      return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+    }
+
+    function setLanguage(lang) {
+      state.lang = lang === 'id' ? 'id' : 'en';
+      applyLanguageUI();
+      saveState();
+    }
+
+    function applyLanguageUI() {
+      const isId = state.lang === 'id';
+      document.getElementById('langEnBtn').classList.toggle('active', !isId);
+      document.getElementById('langIdBtn').classList.toggle('active', isId);
+
+      const labels = document.querySelectorAll('.timer-label');
+      if (labels[0]) labels[0].textContent = t('masterLabel');
+      if (labels[1]) labels[1].textContent = t('cycleLabel');
+      if (labels[2]) labels[2].textContent = t('epiLabel');
+
+      document.getElementById('endCodeBtn').textContent = t('endBtn');
+      if (!state.resetConfirming) document.getElementById('resetBtn').textContent = t('resetBtn');
+      document.getElementById('modeAdultBtn').textContent = t('adultBtn');
+      document.getElementById('modePedsBtn').textContent = t('pedsBtn');
+
+      const sectionTitles = document.querySelectorAll('.section-title > span:first-child');
+      if (sectionTitles[0]) sectionTitles[0].textContent = t('actionsTitle');
+      if (sectionTitles[1]) sectionTitles[1].textContent = t('logTitle');
+
+      const actionNames = document.querySelectorAll('.action-card .action-name');
+      if (actionNames[0]) actionNames[0].textContent = t('rhythmName');
+      if (actionNames[1]) actionNames[1].textContent = t('shockName');
+      if (actionNames[2]) actionNames[2].textContent = t('epiName');
+      if (actionNames[3]) actionNames[3].textContent = t('drugsName');
+      if (actionNames[4]) actionNames[4].textContent = t('interventionsName');
+      if (actionNames[5]) actionNames[5].textContent = t('htsName');
+
+      const rhythmMeta = document.querySelector('.card-rhythm .action-meta');
+      if (rhythmMeta) rhythmMeta.textContent = t('rhythmMeta');
+      const htsMeta = document.querySelector('.card-hts .action-meta');
+      if (htsMeta) htsMeta.textContent = t('htsMeta');
+
+      const stripLabel = document.querySelector('.strip-label');
+      if (stripLabel) stripLabel.textContent = t('shockEnergyLabel');
+      const exportBtn = document.querySelector('.export-btn');
+      if (exportBtn) exportBtn.textContent = t('copyBtn');
+      const noteInput = document.getElementById('quickNoteInput');
+      if (noteInput) noteInput.placeholder = t('notePlaceholder');
+      const addNoteBtn = document.querySelector('.add-note-btn');
+      if (addNoteBtn) addNoteBtn.textContent = t('addBtn');
+
+      applyThemeUI();
+      updateStartPauseUI();
+      renderLog();
+    }
+
+    function toggleTheme() {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+      applyThemeUI();
+      saveState();
+    }
+
+    function applyThemeUI() {
+      const isLight = state.theme === 'light';
+      document.body.classList.toggle('theme-light', isLight);
+      const btn = document.getElementById('themeToggleBtn');
+      if (btn) btn.textContent = isLight ? t('darkBtn') : t('lightBtn');
+    }
+
+    function formatHMS(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      return `${pad(Math.floor(totalSec / 3600))}:${pad(Math.floor((totalSec % 3600) / 60))}:${pad(totalSec % 60)}`;
+    }
+
+    function formatMS(ms) {
+      const totalSec = Math.floor(ms / 1000);
+      return `${pad(Math.floor(totalSec / 60))}:${pad(totalSec % 60)}`;
+    }
+
+    function formatClock(d) {
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const key = e.key.toLowerCase();
+      if (key === 's') { e.preventDefault(); logShock(); }
+      else if (key === 'e') { e.preventDefault(); logEpinephrine(); }
+      else if (key === 'm') { e.preventDefault(); toggleMetronome(); }
+      else if (key === 'escape') {
+        ['rhythmModal', 'drugsModal', 'interventionsModal', 'shockModal', 'htsModal', 'roscModal', 'endCodeModal', 'editLogModal']
+          .forEach(closeModal);
+      }
+    });
+
+    // Periodically save running timers every 5s for crash recovery
+    setInterval(() => {
+      if (state.running) saveState();
+    }, 5000);
+
+    // Initialize
+    loadState();
+    renderTimers();
+    renderLog();
+  </script>
+</body>
+</html>
